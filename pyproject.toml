@@ -1,0 +1,22 @@
+[project]
+name = "rca-responder"
+version = "0.1.0"
+description = "AI와 계산 규칙이 일치할 때만 재시작 승인을 요청하고, 안 고쳐지면 사람에게 넘기는 장애 대응 Agent"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi",
+    "langgraph",
+    "langgraph-checkpoint-postgres",
+    "psycopg[binary,pool]",
+    "uvicorn",
+]
+
+[dependency-groups]
+dev = ["httpx", "pytest"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

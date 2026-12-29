@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>장애 대응</title>
+<style>
+  :root { --ink: #16202b; --soft: #5b6875; --line: #d9dfe5; --bg: #f3f5f7; --wait: #b4540a; --go: #0b5f54; --focus: #1d5fd1; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.65 Pretendard, "Malgun Gothic", system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+  main { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 100vh; }
+  nav { background: #fff; border-right: 1px solid var(--line); }
+  h1 { font-size: 18px; margin: 0; padding: 20px; }
+  nav button { display: block; width: 100%; padding: 12px 20px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+  nav button:hover { background: var(--bg); }
+  nav button[aria-current=true] { box-shadow: inset 4px 0 var(--ink); background: var(--bg); }
+  nav small { display: block; color: var(--soft); }
+  nav .waiting small { color: var(--wait); font-weight: 700; }
+  section { padding: 32px clamp(16px, 4vw, 56px); max-width: 860px; }
+  h2 { font-size: 28px; line-height: 1.35; margin: 0 0 8px; word-break: keep-all; overflow-wrap: anywhere; }
+  p { margin: 0 0 16px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 24px; margin: 24px 0; padding: 20px 0; border-block: 1px solid var(--line); }
+  dt { color: var(--soft); } dd { margin: 0; overflow-wrap: anywhere; }
+  h3 { font-size: 16px; margin: 0 0 4px; }
+  .why { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .note { color: var(--soft); }
+  form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
+  form button { padding: 10px 18px; border: 1px solid var(--ink); border-radius: 6px; background: #fff; color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
+  form .go { background: var(--go); border-color: var(--go); color: #fff; }
+  form button:disabled { opacity: .5; cursor: default; }
+  form .hint { display: flex; gap: 8px; flex: 1 1 100%; margin-top: 12px; }
+  form input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid #8a96a3; border-radius: 6px; font: inherit; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  @media (max-width: 720px) { main { display: block; } nav { border: 0; border-bottom: 1px solid var(--line); } #list { max-height: 35vh; overflow: auto; } }
+</style>
+<main>
+  <nav><h1>장애 대응</h1><div id="list"></div></nav>
+  <section id="view" aria-live="polite"></section>
+</main>
+<script>
+const STATUS = { received: "조사 중", waiting: "승인을 기다림", deciding: "답을 처리하는 중", approved: "승인됨", handed_over: "사람에게 넘김" };
+const view = document.getElementById("view"), list = document.getElementById("list");
+let picked = null, shown = "", listed = "";
+
+// AI의 글에는 로그에서 온 글자가 섞일 수 있다. HTML로 넣지 않고 글자로만 넣는다
+function el(tag, props = {}, ...kids) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+}
+
+function title(i) {
+  if (i.status === "waiting") return `${i.answer.service}를 재시작할까요?`;
+  if (i.status === "approved") return `${i.answer.service} 재시작을 승인했습니다`;
+  return STATUS[i.status];
+}
+
+function draw(i) {
+  const key = JSON.stringify(i);
+  if (key === shown) return;  // 바뀐 것이 없으면 쓰던 글을 지우지 않는다
+  shown = key;
+  view.replaceChildren(el("h2", { textContent: title(i) }));
+  if (i.reason) view.append(el("p", { textContent: i.reason }));
+  if (i.status === "approved") view.append(el("p", { className: "note", textContent: "재시작 기능은 아직 만들지 않았습니다. 여기서 끝납니다." }));
+  const a = i.answer, rows = [["알림", i.alert_id], ["문제", i.case_id]];
+  if (a) rows.push(["AI가 고른 서비스", a.service], ["이상한 지표", a.indicator || "없음"], ["계산 규칙이 고른 서비스", a.rule_service], ["조사 횟수", `${i.attempt}번`]);
+  view.append(el("dl", {}, ...rows.flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", { textContent: v })])));
+  if (a) view.append(el("h3", { textContent: "AI가 든 근거" }), el("p", { className: "why", textContent: a.reasoning }));
+  if (i.status === "waiting") view.append(el("p", { className: "note", textContent: "서비스를 맞혔어도 재시작으로 낫지 않는 고장일 수 있습니다. 낫지 않으면 다시 재시작하지 않고 사람에게 넘깁니다." }), buttons(i));
+}
+
+function buttons(i) {
+  const hint = el("input", { placeholder: "예: 결제 DB도 봐 주세요", maxLength: 500 });
+  hint.setAttribute("aria-label", "더 볼 곳");
+  const error = el("p", { className: "note" });
+  error.setAttribute("role", "alert");
+  const send = async (action) => {
+    form.querySelectorAll("button").forEach(b => b.disabled = true);
+    const r = await fetch(`/incidents/${i.id}/decision`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, attempt: i.attempt, hint: hint.value }) }).catch(() => null);
+    if (r?.ok) return refresh();
+    form.querySelectorAll("button").forEach(b => b.disabled = false);
+    error.textContent = !r ? "서버에 연결하지 못했습니다. 다시 눌러 주세요." : r.status === 409 ? "이미 처리된 장애입니다." : "어디를 더 볼지 적어 주세요.";
+  };
+  const button = (text, action, className = "") => el("button", { type: "button", textContent: text, className, onclick: () => send(action) });
+  const form = el("form", { onsubmit: e => { e.preventDefault(); send("look"); } },
+    button("재시작 승인", "approve", "go"), button("거절", "reject"), el("div", { className: "hint" }, hint, button("여기도 봐줘", "look")));
+  return el("div", {}, form, error);
+}
+
+async function refresh() {
+  const rows = await fetch("/incidents").then(r => r.json()).catch(() => null);
+  if (!rows) return;
+  picked ??= (rows.find(i => i.status === "waiting") ?? rows[0])?.id;
+  const key = JSON.stringify([picked, rows.map(i => [i.id, i.status])]);
+  if (key !== listed) {
+    listed = key;
+    list.replaceChildren(...rows.map(i => {
+      const b = el("button", { className: i.status, onclick: () => { picked = i.id; refresh(); } }, i.alert_id, el("small", { textContent: STATUS[i.status] }));
+      b.setAttribute("aria-current", i.id === picked);
+      return b;
+    }));
+  }
+  const now = rows.find(i => i.id === picked);
+  if (now) draw(now);
+  else view.replaceChildren(el("h2", { textContent: "아직 접수된 장애가 없습니다" }), el("p", { textContent: "알림이 오면 여기에 나타납니다." }));
+}
+refresh();
+setInterval(refresh, 2000);
+</script>
+</html>
