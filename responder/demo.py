@@ -25,6 +25,8 @@ class Practice(BaseModel):
 
 @router.post("/practice", status_code=202)
 def practice(p: Practice, request: Request):
+    if "productcatalogservice" not in TARGETS:
+        raise HTTPException(404, "지금 감시하는 대상에는 연습용 컨테이너가 없습니다")
     fault, case, name = KINDS[p.kind]
     try:
         url = f"{TARGETS['productcatalogservice']['url']}fault/{fault}"

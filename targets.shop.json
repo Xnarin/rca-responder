@@ -1,0 +1,6 @@
+{
+  "catalog": {"container": "shop-catalog", "url": "http://127.0.0.1:8101/check/catalog", "slow": 0.4},
+  "cart":    {"container": "shop-cart",    "url": "http://127.0.0.1:8101/check/cart",    "slow": 0.4},
+  "order":   {"container": "shop-order",   "url": "http://127.0.0.1:8101/check/order",   "slow": 0.4},
+  "payment": {"container": "shop-payment", "url": "http://127.0.0.1:8101/check/payment", "slow": 0.4}
+}

@@ -15,13 +15,15 @@ from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StrictInt, model_validator
 
 from . import demo, store
+from . import investigate as ai
 from .investigate import saved
 from .restart import SLOW, TARGETS
 
 
+ALERT_LIFE = 900  # 초. 이보다 오래된 알림은 받지 않는다
 PROBE_EVERY, PROBE_KEEP = 2, 150  # 초, 개수: 최근 5분
 beats = {name: deque(maxlen=PROBE_KEEP) for name in TARGETS}  # 서비스마다 (잰 시각, 응답 시간 ms). ms가 없으면 비정상
 
@@ -30,7 +32,7 @@ def probe(name):
     """재시작할 수 있는 서비스에 실제 요청을 한 번 보내 응답 시간을 잰다."""
     at, began = time.time(), time.perf_counter()
     try:
-        urllib.request.urlopen(TARGETS[name]["url"], timeout=SLOW).read()
+        urllib.request.urlopen(TARGETS[name]["url"], timeout=TARGETS[name].get("slow", SLOW)).read()
         ms = round((time.perf_counter() - began) * 1000, 1)
     except (OSError, BadReply):
         ms = None
@@ -86,7 +88,14 @@ def chart():
 
 class Alert(BaseModel):
     alert_id: str = Field(min_length=1, max_length=200)
-    case_id: str
+    case_id: str | None = None  # 저장된 답으로 연습할 때
+    fired_at: StrictInt | None = None  # 진짜 장애. 알림이 울린 시각 (유닉스 초)
+
+    @model_validator(mode="after")
+    def one_of_two(self):
+        if (self.case_id is None) == (self.fired_at is None):
+            raise ValueError("case_id와 fired_at 중 하나만 있어야 합니다")
+        return self
 
 
 class Decision(BaseModel):
@@ -103,9 +112,14 @@ class Decision(BaseModel):
 
 @app.post("/alerts", status_code=202)
 def receive(alert: Alert, request: Request):
-    if alert.case_id not in saved():
+    case_id = alert.case_id
+    if alert.fired_at is not None:
+        if not 0 <= time.time() - alert.fired_at <= ALERT_LIFE:
+            raise HTTPException(422, "알림 시각이 미래이거나 15분보다 오래되었습니다")
+        case_id = f"live-{alert.fired_at}"
+    elif case_id not in saved():
         raise HTTPException(422, "저장된 문제 번호가 아닙니다")
-    incident_id = store.receive(request.app.state.pool, alert.alert_id, alert.case_id)
+    incident_id = store.receive(request.app.state.pool, alert.alert_id, case_id)
     if incident_id is None:
         raise HTTPException(409, "같은 알림 번호로 다른 장애가 이미 접수되었습니다")
     return {"id": incident_id}
@@ -127,6 +141,10 @@ def incident(incident_id: int, request: Request):
 @app.get("/incidents/{incident_id}/metrics")
 def incident_metrics(incident_id: int, request: Request):
     row = store.get(request.app.state.pool, incident_id)
+    if row and row["case_id"].startswith("live-"):
+        path = ai.LIVE / row["case_id"] / "chart.json"
+        if path.exists():
+            return ai.read(path)
     if not row or row["case_id"] not in metrics():
         raise HTTPException(404, "그래프로 볼 지표 기록이 없습니다")
     return metrics()[row["case_id"]]

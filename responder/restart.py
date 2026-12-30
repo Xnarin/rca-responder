@@ -4,15 +4,17 @@
 확실하지 않으면 다시 재시작하지 않고 사람에게 넘긴다.
 """
 import json
+import os
 import subprocess
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-TARGETS = json.loads((Path(__file__).parents[1] / "targets.json").read_text(encoding="utf-8"))
+# 쇼핑몰을 볼 때는 환경변수 TARGETS_FILE=targets.shop.json
+TARGETS = json.loads((Path(__file__).parents[1] / os.environ.get("TARGETS_FILE", "targets.json")).read_text(encoding="utf-8"))
 APPROVAL_LIFE = timedelta(minutes=30)  # 승인을 요청한 지 이보다 오래됐으면 재시작하지 않는다
-SLOW = 1.0  # 이보다 늦게 답하면 정상이 아니다 (초)
+SLOW = 1.0  # 이보다 늦게 답하면 정상이 아니다 (초). 대상에 slow가 적혀 있으면 그 값을 쓴다
 HEAL_WAIT = 30  # 재시작한 뒤 나을 때까지 기다리는 시간 (초)
 SETTLE = 5  # 한 번 나은 뒤에도 계속 정상인지 다시 보는 간격 (초)
 
@@ -29,7 +31,7 @@ def healthy(target):
     """실제 요청 5번이 모두 제때 성공하는가."""
     try:
         for _ in range(5):
-            with urllib.request.urlopen(target["url"], timeout=SLOW) as r:
+            with urllib.request.urlopen(target["url"], timeout=target.get("slow", SLOW)) as r:
                 r.read()
         return True
     except OSError:

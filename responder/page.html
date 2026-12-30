@@ -468,6 +468,17 @@
     .plot text {font-size:11px}
   }
   @media(prefers-reduced-motion:reduce) { * {animation:none!important;transition:none!important} }
+  /* 감시 대상이 여럿일 때 홈 아래의 한 줄씩 */
+  .big:has(.others) {grid-template-rows:1fr auto}
+  .big.stale:has(.others) {grid-template-rows:auto 1fr auto}
+  .others {display:grid;gap:6px}
+  .others button {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(80px,45%);align-items:center;gap:14px;padding:6px var(--inset);text-align:left;background:var(--panel);border-color:#282d32;border-radius:8px}
+  .others code {font:12px var(--mono);color:var(--soft);letter-spacing:0}
+  .others b {font-weight:500;white-space:nowrap}
+  .others .down b {color:var(--hot)}
+  .others svg {display:block;width:100%;height:26px;overflow:visible}
+  .others .line {stroke-width:1.4}
+  @media(max-width:700px) {.others button {padding-inline:14px;gap:10px}}
   /* 복구 완료 */
   .restored .measures {min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
   .restored [hidden] {display:none}
@@ -569,7 +580,7 @@
   <button id="dashboard" aria-label="대시보드"></button>
   <button id="alerts" aria-label="장애 목록" aria-controls="drawer" aria-expanded="false"><span id="badge" hidden></span></button>
   <hr>
-  <button id="lab" aria-label="연습 장애 보내기"></button>
+  <button id="lab" aria-label="연습 장애 보내기" hidden></button>
 </nav>
 <aside id="drawer" hidden aria-labelledby="drawerTitle">
   <div class="drawerHead"><h2 id="drawerTitle">장애 목록</h2><button id="close" aria-label="목록 닫기">×</button></div>
@@ -679,6 +690,9 @@ view.addEventListener("focusin", () => { if (!drawer.hidden) setDrawer(false,fal
 
 const clock = t => new Date(t).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 const name = i => i.alert_id.replace(/ [\d:]+-\w{4}$/, "");
+const isLive = i => i.case_id.startsWith("live-");  // 쇼핑몰의 실제 장애
+const LIVE_RECORD = "알림 직전 15분의 실제 기록", SAVED_RECORD = "저장된 장애 기록";
+const record = i => isLive(i) ? LIVE_RECORD : SAVED_RECORD;
 const busy = i => i.status === "received" || i.status === "deciding";
 const late = i => i.expires_at && new Date(i.expires_at) <= new Date();
 
@@ -848,12 +862,15 @@ function open(id) {
   Object.assign(page,{anomaly,kinds});
   view.replaceChildren(page.stage, el("div", {className:"workspace"},
     el("div",{className:"charts"},anomaly,page.live), page.side));
-  fetch(`/incidents/${id}/metrics`).then(r => r.ok ? r.json() : null).catch(() => null).then(m => {
+  const load = () => fetch(`/incidents/${id}/metrics`).then(r => r.ok ? r.json() : null).catch(() => null).then(m => {
     mine.metrics = m;
     if (page !== mine) return;
-    if (m) drawAnomaly(rows.find(r => r.id === id));
+    const i = rows.find(r => r.id === id);
+    if (m) drawAnomaly(i);
+    else if (isLive(i) && i.status === "received") setTimeout(load, 2000);  // 알림을 받고 몇 초 동안은 기록을 모으는 중이다
     else { mine.plot.remove(); mine.legend.textContent = "이 장애는 그래프로 볼 지표 기록이 없습니다"; kinds.remove(); }
   });
+  load();
 }
 
 function showRecovery(i) {
@@ -879,7 +896,7 @@ function showRecovery(i) {
   page.legend.className = "facts";
   page.anomaly.id = "archive";
   page.anomaly.className = "anomaly";
-  page.anomaly.replaceChildren(el("header",{},node("h3","저장된 장애 기록"),page.note),
+  page.anomaly.replaceChildren(el("header",{},node("h3",record(i)),page.note),
     page.legend,page.kinds,page.axis,page.heat,page.archivePlot);
   view.replaceChildren(page.steps,banner,el("div",{className:"workspace restored"},
     el("div",{className:"charts"},page.live,page.anomaly),page.side));
@@ -897,14 +914,15 @@ function draw(i) {
 
   page.heat.tabIndex = 0;
   page.heat.setAttribute("aria-label","서비스별 시간대와 최댓값");
-  page.note.replaceChildren(node("span","저장된 장애 기록 "+i.case_id),node("span"," · 1분 평균","average")," ▾");
+  page.note.replaceChildren(node("span",isLive(i) ? LIVE_RECORD : SAVED_RECORD+" "+i.case_id),node("span"," · 1분 평균","average")," ▾");
   page.note.ariaLabel = "장애 목록 열기 · "+page.note.textContent;
   const healedNow = page.was === "deciding" && i.status === "recovered";
   page.was = i.status;
   if (i.status === "recovered") {
     showRecovery(i);
     if (healedNow) page.live.classList.add("healed");  // 보는 앞에서 복구됐을 때만 초록빛이 한 번 지나간다
-    page.note.replaceChildren(node("span",i.case_id),node("span"," · 1분 평균","average")," ▾");
+    // 실제 장애의 번호(live-시각)는 읽을 뜻이 없고, 기록 이름은 바로 위 제목에 있다
+    page.note.replaceChildren(...(isLive(i) ? [node("span","1분 평균")] : [node("span",i.case_id),node("span"," · 1분 평균","average")])," ▾");
   }
   drawAnomaly(i);
   drawLive();
@@ -933,7 +951,8 @@ function draw(i) {
     if (a.service && a.rule_service) headingRow.append(node("small",match?"✓ 판단 일치":"판단 다름",match?"matchOk":"matchDiff"));
     const pair = (label,service) => el("div",{},node("small",label),node("code",service || "—"));
     evidence.append(el("div",{className:"match"},pair("AI 조사",a.service),pair("규칙으로 확인",a.rule_service)),
-      el("details",{},node("summary","AI 조사 원문 보기"),node("p",a.reasoning,"why")));
+      ...(a.reasoning_ko ? [node("p",a.reasoning_ko,"why")] : []),
+      el("details",{},node("summary",a.reasoning_ko ? "AI 조사 영어 원문 보기" : "AI 조사 원문 보기"),node("p",a.reasoning,"why")));
   } else evidence.append(node("p",i.status==="handed_over" ? "AI 조사 전에 자동 대응이 중단됐습니다." : "AI가 지표, 로그, 호출 기록을 살펴보고 있습니다.","why"));
   if (page.recovery) {
     evidence.append(node("p",`장애 번호 ${i.id}, 조사 ${i.attempt}번`,"facts"));
@@ -1094,17 +1113,28 @@ function drawHome() {
   const items = [...rows].sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
   page.report.replaceChildren(overview(items), recentAgent(items[0]));
   const offset = page.board.querySelector(".tableScroll")?.scrollTop || 0;
-  page.board.replaceChildren(el("div",{className:"sectionTitle"},el("h2",{},"최근 장애"),node("span","저장된 장애 기록")), items.length ? recentTable(items) : node("p","아직 접수된 장애가 없습니다.","empty"));
+  const live = rows.filter(isLive).length;
+  page.board.replaceChildren(el("div",{className:"sectionTitle"},el("h2",{},"최근 장애"),node("span",!live ? SAVED_RECORD : live === rows.length ? LIVE_RECORD : "저장된 기록과 실제 기록")), items.length ? recentTable(items) : node("p","아직 접수된 장애가 없습니다.","empty"));
   if (offset) page.board.querySelector(".tableScroll")?.scrollTo(0,offset);
 }
 
 /** 감시 중인 서비스의 실제 응답 시간. 서버가 2초마다 잰 최근 5분이다 */
-let services = [], stale = false;
+let services = [], stale = false, chosen = null;  // chosen: 홈에서 사람이 누른 서비스
+/** 크게 볼 서비스. 홈은 사람이 고른 것, 장애 화면은 AI가 지목한 것. 없으면 이상한 것, 그것도 없으면 첫 번째 */
+function focused() {
+  const want = page.home ? chosen : rows.find(i => i.id === page.id)?.answer?.service;
+  return services.find(s => s.name === want) || services.find(s => s.beats.at(-1)?.[1] === null) || services[0];
+}
 async function watchServices() {
   const got = await fetch("/services").then(r => r.ok ? r.json() : null).catch(() => null);
   setTimeout(watchServices, 2000);
   stale = !got;
-  if (got) services = got;
+  if (got) {
+    services = got;
+    // 연습 장애는 연습용 컨테이너를 감시할 때만 보낼 수 있다
+    $("lab").hidden = !services.some(s => s.container === "rr-demo");
+    if ($("lab").hidden && picked === "practice") goHome();
+  }
   drawLive();
 }
 function drawRecoveryMeasure(box, service, start, end, beats, downs) {
@@ -1158,10 +1188,13 @@ function drawLive() {
     page.live.replaceChildren(el("p", {className:"panel", textContent:stale ? "응답 시간을 가져오지 못했습니다. 다시 연결하고 있습니다." : "응답 시간 기록을 기다리고 있습니다…"}));
     return;
   }
-  const signature = JSON.stringify(services.map(s=>[s.name,s.container]));
+  const big = focused(), others = page.home ? services.filter(s => s !== big) : [];
+  const signature = JSON.stringify([big.name, services.map(s=>[s.name,s.container])]);
   if (!page.live.children.length || page.live.dataset.services !== signature) {
+    const focus = page.live.querySelector(".others button:focus")?.dataset.name, was = page.live.dataset.big;
     page.live.dataset.services = signature;
-    page.live.replaceChildren(...services.map(s=>{
+    page.live.dataset.big = big.name;
+    page.live.replaceChildren(...[big].map(s=>{
       if (page.recovery) return el("section",{className:"panel measure"});
       const gauge = el("div",{className:"gauge"},
         el("div",{},el("h2",{},"실제 응답 시간"),node("small","최근 5분")),el("b"),
@@ -1173,10 +1206,27 @@ function drawLive() {
         el("div",{className:"strip",ariaHidden:"true"}),
         el("div",{className:"availability"},node("span","응답 상태 · 5초 간격"),el("small"),el("time")));
     }));
+    if (others.length) {
+      page.live.append(el("div",{className:"others"},...others.map(s => {
+        const b = el("button",{title:"크게 보기",onclick:()=>{ chosen = s.name; drawLive(); }});
+        b.dataset.name = s.name;
+        return b;
+      })));
+      // 키보드로 고르던 자리를 잃지 않는다. 누른 것이 위로 올라갔으면 내려온 것을 잡는다
+      const buttons = [...page.live.lastChild.children];
+      if (focus) (buttons.find(b => b.dataset.name === focus) || buttons.find(b => b.dataset.name === was))?.focus({preventScroll:true});
+    }
   }
   const end = stale && services.some(s => s.beats.length) ? Math.max(...services.map(s => s.beats.at(-1)?.[0] ?? 0)) : Date.now(), start = end - 300000;
-  services.forEach((s, n) => {
-    const box = page.live.children[n], beats = s.beats.filter(([t]) => t >= start), last = beats.at(-1);
+  others.forEach((s, n) => {
+    const row = page.live.lastChild.children[n], beats = s.beats.filter(([t]) => t >= start), ms = beats.at(-1)?.[1];
+    const max = Math.max(10, ...beats.map(b => b[1] || 0));
+    row.classList.toggle("down", ms === null);
+    row.replaceChildren(node("code",s.name), node("b", ms === undefined ? "재는 중" : ms === null ? "응답 없음" : `${ms} ms`),
+      spark(beats.length ? [{ cls: ms === null ? "hot" : "live", values: beats.map(b => b[1]) }] : [], v => v == null ? 1 : v / max * .9));  // 실패는 맨 위에
+  });
+  [big].forEach(s => {
+    const box = page.live.firstChild, beats = s.beats.filter(([t]) => t >= start), last = beats.at(-1);
     const downs = [];
     beats.forEach(([t, ms], k) => { if (ms == null) beats[k - 1]?.[1] === null ? downs.at(-1).to = t + 2000 : downs.push({ from: t, to: t + 2000, cls: "down" }); });
     downs.forEach(d => { d.label = "응답 없음"; });

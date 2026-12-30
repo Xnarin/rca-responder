@@ -1,0 +1,56 @@
+name: radix-shop
+
+x-base: &base
+  image: python:3.13-alpine
+  init: true  # 종료 신호를 받고, 남은 자식 프로세스를 거둔다
+  volumes: ["./:/app:ro"]
+
+# 다섯 서비스 공통: CPU 0.25개, 메모리 256MB, 기록 볼륨
+x-service: &service
+  <<: *base
+  command: python /app/service.py
+  volumes: ["./:/app:ro", "telemetry:/telemetry"]
+  cpus: 0.25
+  mem_limit: 256m
+
+services:
+  front:
+    <<: *service
+    container_name: shop-front
+    environment: {NAME: front}
+    ports: ["127.0.0.1:8101:8080"]
+  catalog:
+    <<: *service
+    container_name: shop-catalog
+    environment: {NAME: catalog}
+  cart:
+    <<: *service
+    container_name: shop-cart
+    environment: {NAME: cart}
+  order:
+    <<: *service
+    container_name: shop-order
+    environment: {NAME: order}
+  payment:
+    <<: *service
+    container_name: shop-payment
+    environment: {NAME: payment}
+  bank:
+    <<: *base
+    container_name: shop-bank
+    command: python /app/service.py
+    environment: {NAME: bank}
+  load:
+    <<: *base
+    container_name: shop-load
+    command: python /app/load.py
+  collector:
+    <<: *base
+    container_name: shop-collector
+    command: python /app/collector.py
+    # Docker 소켓 없이 cgroup만 읽기 전용으로 본다
+    volumes: ["./:/app:ro", "telemetry:/telemetry", "/sys/fs/cgroup:/cgroup:ro"]
+    ports: ["127.0.0.1:8102:8080"]
+
+volumes:
+  telemetry:

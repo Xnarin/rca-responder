@@ -6,7 +6,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from . import restart
-from .investigate import investigate, saved
+from .investigate import investigate, summary
 
 RESOURCE = {"cpu", "mem", "diskio", "disk", "socket"}
 MAX_LOOKS = 2  # 사람의 의견으로 다시 조사하는 횟수
@@ -38,7 +38,7 @@ def trust(answer):
 
 
 def check(state: State) -> Command[Literal["look", "__end__"]]:
-    if saved()[state["case_id"]]["change"] < MIN_CHANGE:
+    if summary(state["case_id"])["change"] < MIN_CHANGE:
         return Command(goto=END, update={"stage": "check", "reason": "눈에 띄게 변한 지표가 없음. 가짜 알림일 수 있음"})
     return Command(goto="look")
 
