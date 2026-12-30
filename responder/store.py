@@ -16,9 +16,11 @@ CREATE TABLE IF NOT EXISTS incidents (
     alert_id text NOT NULL UNIQUE,
     case_id text NOT NULL,
     status text NOT NULL DEFAULT 'received'
-        CHECK (status IN ('received', 'waiting', 'deciding', 'approved', 'handed_over')),
+        CHECK (status IN ('received', 'waiting', 'deciding', 'recovered', 'handed_over')),
     attempt int NOT NULL DEFAULT 0,
     reason text,
+    stage text,
+    expires_at timestamptz,
     answer jsonb,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
@@ -30,8 +32,18 @@ CREATE TABLE IF NOT EXISTS jobs (
     created_at timestamptz NOT NULL DEFAULT now(),
     done_at timestamptz
 );
+CREATE TABLE IF NOT EXISTS restarts (
+    incident_id bigint PRIMARY KEY REFERENCES incidents,
+    container text NOT NULL,
+    was_started_at text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    done_at timestamptz
+);
 CREATE INDEX IF NOT EXISTS jobs_todo ON jobs (id) WHERE done_at IS NULL;
 """
+
+
+ROW = "i.*, r.container, r.created_at AS restarted_at FROM incidents i LEFT JOIN restarts r ON r.incident_id = i.id"
 
 
 def connect(url=URL):
@@ -61,8 +73,8 @@ def receive(pool, alert_id, case_id):
 def decide(pool, incident_id, attempt, decision):
     """사람의 답을 저장한다. 답을 기다리는 바로 그 차례일 때 한 번만 받고, 나머지는 False."""
     with pool.connection() as c, c.transaction():
-        row = c.execute("UPDATE incidents SET status = 'deciding', updated_at = now() WHERE id = %s AND status = 'waiting' AND attempt = %s RETURNING id",
-                        (incident_id, attempt)).fetchone()
+        row = c.execute("UPDATE incidents SET status = %s, updated_at = now() WHERE id = %s AND status = 'waiting' AND attempt = %s RETURNING id",
+                        ("received" if decision["action"] == "look" else "deciding", incident_id, attempt)).fetchone()
         if row:
             c.execute("INSERT INTO jobs (incident_id, decision) VALUES (%s, %s)", (incident_id, Jsonb({**decision, "attempt": attempt})))
         return bool(row)
@@ -76,16 +88,18 @@ def take_job(c):
 
 def finish_job(c, job, status, state):
     # 오류로 끝나면 state에 답이 없다. 그때는 앞에서 저장한 답을 지우지 않는다
-    c.execute("""UPDATE incidents SET status = %s, attempt = coalesce(%s, attempt), reason = %s, answer = coalesce(%s, answer), updated_at = now()
+    c.execute("""UPDATE incidents SET status = %s, attempt = coalesce(%s, attempt), reason = %s, stage = %s,
+                 expires_at = %s, answer = coalesce(%s, answer),
+                 updated_at = clock_timestamp()  -- now()는 작업을 시작한 시각이라 재시작보다 앞선다
                  WHERE id = %s""",
-              (status, state.get("attempt"), state.get("reason"), Jsonb(state["answer"]) if "answer" in state else None, job["incident_id"]))
-    c.execute("UPDATE jobs SET done_at = now() WHERE id = %s", (job["id"],))
+              (status, state.get("attempt"), state.get("reason"), state.get("stage"), state.get("expires_at"), Jsonb(state["answer"]) if "answer" in state else None, job["incident_id"]))
+    c.execute("UPDATE jobs SET done_at = clock_timestamp() WHERE id = %s", (job["id"],))
 
 
 def get(pool, incident_id=None):
     with pool.connection() as c:
         if incident_id is None:
             # 아직 끝나지 않은 것은 오래됐어도 모두, 끝난 것은 최근 50건 안에서만
-            return c.execute("""SELECT * FROM incidents WHERE status NOT IN ('approved', 'handed_over')
-                                OR id IN (SELECT id FROM incidents ORDER BY id DESC LIMIT 50) ORDER BY id DESC""").fetchall()
-        return c.execute("SELECT * FROM incidents WHERE id = %s", (incident_id,)).fetchone()
+            return c.execute(f"""SELECT {ROW} WHERE i.status NOT IN ('recovered', 'handed_over')
+                                OR i.id IN (SELECT id FROM incidents ORDER BY id DESC LIMIT 50) ORDER BY i.id DESC""").fetchall()
+        return c.execute(f"SELECT {ROW} WHERE i.id = %s", (incident_id,)).fetchone()

@@ -1,9 +1,11 @@
 """장애 하나의 흐름. 멈췄다 이어 가기, 되돌아가기, 꺼져도 이어 가기만 LangGraph에 맡긴다. 판단은 모두 평범한 함수다."""
+from datetime import datetime, timezone
 from typing import Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
+from . import restart
 from .investigate import investigate, saved
 
 RESOURCE = {"cpu", "mem", "diskio", "disk", "socket"}
@@ -12,12 +14,16 @@ MIN_CHANGE = 1.95  # 저장된 진짜 장애의 95%를 살리는 값. 같은 조
 
 
 class State(TypedDict, total=False):
+    incident_id: int
     case_id: str
     attempt: int  # 몇 번째 조사의 답인가. 사람이 옛날 화면의 버튼을 누른 것을 가려낸다
     hints: list[str]
     answer: dict
     reason: str
-    approved: bool
+    asked_at: str  # 승인을 요청한 시각
+    expires_at: str  # 이때까지 승인받지 못하면 재시작하지 않는다
+    stage: str  # 사람에게 넘겼다면 어느 단계에서 멈췄나
+    recovered: bool
 
 
 def trust(answer):
@@ -33,7 +39,7 @@ def trust(answer):
 
 def check(state: State) -> Command[Literal["look", "__end__"]]:
     if saved()[state["case_id"]]["change"] < MIN_CHANGE:
-        return Command(goto=END, update={"reason": "눈에 띄게 변한 지표가 없음. 가짜 알림일 수 있음"})
+        return Command(goto=END, update={"stage": "check", "reason": "눈에 띄게 변한 지표가 없음. 가짜 알림일 수 있음"})
     return Command(goto="look")
 
 
@@ -43,24 +49,39 @@ def look(state: State):
 
 def judge(state: State) -> Command[Literal["ask", "__end__"]]:
     reason = trust(state["answer"])
-    return Command(goto=END, update={"reason": reason}) if reason else Command(goto="ask")
+    if not reason and state["answer"]["service"] not in restart.TARGETS:
+        reason = "재시작을 허용한 서비스가 아님"  # 어차피 못 할 일은 묻지 않는다
+    if reason:
+        return Command(goto=END, update={"stage": "judge", "reason": reason})
+    now = datetime.now(timezone.utc)
+    return Command(goto="ask", update={"asked_at": now.isoformat(), "expires_at": (now + restart.APPROVAL_LIFE).isoformat()})
 
 
-def ask(state: State) -> Command[Literal["look", "__end__"]]:
+def ask(state: State) -> Command[Literal["look", "act", "__end__"]]:
     # 이어 갈 때 이 함수는 처음부터 다시 실행된다. 그래서 멈추는 것 말고는 아무 일도 하지 않는다
     said = interrupt({"attempt": state["attempt"]})
     if said["action"] == "approve":
-        return Command(goto=END, update={"approved": True})
+        return Command(goto="act")
     if said["action"] == "reject":
-        return Command(goto=END, update={"reason": "사람이 거절함"})
+        return Command(goto=END, update={"stage": "ask", "reason": "사람이 거절함"})
     if len(state.get("hints", [])) >= MAX_LOOKS:
-        return Command(goto=END, update={"reason": f"다시 조사를 {MAX_LOOKS}번 다 씀"})
+        return Command(goto=END, update={"stage": "ask", "reason": f"다시 조사를 {MAX_LOOKS}번 다 씀"})
     return Command(goto="look", update={"hints": [*state.get("hints", []), said["hint"]]})
 
 
-def build(checkpointer):
+def verify(state: State):
+    if restart.recovered(state["answer"]["service"]):
+        return {"recovered": True}
+    return {"stage": "verify", "reason": "재시작했지만 낫지 않음. 다시 재시작하지 않음"}
+
+
+def build(checkpointer, pool):
+    def act(state: State) -> Command[Literal["verify", "__end__"]]:
+        reason = restart.restart_once(pool, state["incident_id"], state["answer"]["service"], state["asked_at"], state["expires_at"])
+        return Command(goto=END, update={"stage": "act", "reason": reason}) if reason else Command(goto="verify")
+
     g = StateGraph(State)
-    for node in (check, look, judge, ask):
+    for node in (check, look, judge, ask, act, verify):
         g.add_node(node)
     g.add_edge(START, "check")
     g.add_edge("look", "judge")

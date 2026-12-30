@@ -15,7 +15,7 @@ log = logging.getLogger("worker")
 
 def ended(snap):
     """결론이 났는가. snap.next는 믿을 수 없다. 단계의 결과만 저장되고 꺼지면, 할 일이 남았는데도 비어 있다."""
-    return bool(snap.values.get("approved") or snap.values.get("reason"))
+    return bool(snap.values.get("recovered") or snap.values.get("reason"))
 
 
 def advance(graph, job):
@@ -23,7 +23,7 @@ def advance(graph, job):
     config = {"configurable": {"thread_id": str(job["incident_id"])}}
     snap = graph.get_state(config)
     if not snap.created_at:  # 처음
-        graph.invoke({"case_id": job["case_id"]}, config, durability="sync")
+        graph.invoke({"incident_id": job["incident_id"], "case_id": job["case_id"]}, config, durability="sync")
     elif snap.interrupts:  # 사람을 기다리는 중
         if job["decision"] and job["decision"]["attempt"] == snap.interrupts[0].value["attempt"]:
             graph.invoke(Command(resume=job["decision"]), config, durability="sync")
@@ -32,7 +32,7 @@ def advance(graph, job):
     snap = graph.get_state(config)
     if not snap.interrupts and not ended(snap):
         raise RuntimeError("흐름이 결론 없이 멈춤")
-    status = "waiting" if snap.interrupts else "approved" if snap.values.get("approved") else "handed_over"
+    status = "waiting" if snap.interrupts else "recovered" if snap.values.get("recovered") else "handed_over"
     return status, snap.values
 
 
@@ -58,7 +58,7 @@ def setup(pool):
     store.init(pool)
     saver = PostgresSaver(pool)
     saver.setup()
-    return flow.build(saver)
+    return flow.build(saver, pool)
 
 
 if __name__ == "__main__":

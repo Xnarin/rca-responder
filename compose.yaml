@@ -1,0 +1,9 @@
+name: rca-responder
+services:
+  demo:
+    image: python:3.13-alpine
+    container_name: rr-demo
+    command: python /app/service.py
+    init: true  # 없으면 종료 신호를 무시해서 재시작이 10초 걸린다
+    volumes: ["./demo:/app:ro"]
+    ports: ["127.0.0.1:8090:8080"]
