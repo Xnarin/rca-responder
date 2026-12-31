@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 LIVE = ROOT / ".live"  # 장애마다 폴더 하나: 자료, summary.json, chart.json, runs/<몇 번째 조사>
-PYTHON = ROOT.parent / ".venv/Scripts/python.exe"  # 1차 Agent와 pandas가 있는 파이썬
+PYTHON = ROOT.parent / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")  # 1차 Agent와 pandas가 있는 파이썬
 PREPARE, ASK = [PYTHON, ROOT / "live/prepare.py"], [PYTHON, ROOT / "live/ask.py"]
 ASK_LIMIT = 300  # 조사 제한 시간 (초). 1차 기록에서 가장 오래 걸린 것이 178초
 

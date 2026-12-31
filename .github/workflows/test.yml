@@ -1,0 +1,28 @@
+name: tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env: {POSTGRES_USER: responder, POSTGRES_DB: postgres, POSTGRES_HOST_AUTH_METHOD: trust}
+        ports: ["127.0.0.1:5433:5432"]
+        options: --health-cmd "pg_isready -U responder" --health-interval 2s --health-retries 15
+    steps:  # 내 PC와 같은 폴더 모양: rca-responder, context-rca(1차), .venv(1차용 파이썬)
+      - uses: actions/checkout@v7
+        with: {path: rca-responder}
+      - uses: actions/checkout@v7
+        with: {repository: Xnarin/rca-agent-anchoring, path: context-rca}
+      - uses: astral-sh/setup-uv@v10.4.2
+        with: {cache-dependency-glob: "**/uv.lock"}
+      - run: uv sync --locked --no-dev
+        working-directory: context-rca
+        env: {UV_PROJECT_ENVIRONMENT: "${{ github.workspace }}/.venv"}
+      - run: docker compose up -d && curl -sS --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8090/boots
+        working-directory: rca-responder
+      - run: uv run --locked pytest -q -rs  # 가짜 AI만 쓴다. API 키가 필요 없다
+        working-directory: rca-responder

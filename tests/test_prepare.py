@@ -12,9 +12,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from responder.investigate import PYTHON
+
 ROOT = Path(__file__).parents[1]
 RADIX = ROOT.parent
-PYTHON = RADIX / ".venv/Scripts/python.exe"
 PREPARE = ROOT / "live/prepare.py"
 ALERT = 1_800_000_000
 SERVICES = ["front", "catalog", "cart", "order", "payment"]
