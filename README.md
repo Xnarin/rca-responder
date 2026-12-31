@@ -9,6 +9,7 @@
 <p>
 <a href="#결과-새-장애-12건"><img alt="새 장애 12건 모두 미리 정한 기준 통과" src="https://img.shields.io/badge/%EC%83%88_%EC%9E%A5%EC%95%A0-12%EA%B1%B4_%EB%AA%A8%EB%91%90_%EA%B8%B0%EC%A4%80_%ED%86%B5%EA%B3%BC-1a7f37?style=for-the-badge"></a>
 <a href="#안전-같은-장애에-두-번-재시작하지-않기"><img alt="사고 시험 8가지" src="https://img.shields.io/badge/%EC%82%AC%EA%B3%A0_%EC%8B%9C%ED%97%98-8%EA%B0%80%EC%A7%80_%ED%86%B5%EA%B3%BC-0969da?style=for-the-badge"></a>
+<a href="https://github.com/Xnarin/rca-responder/actions/workflows/test.yml"><img alt="자동 테스트 결과" src="https://img.shields.io/github/actions/workflow/status/Xnarin/rca-responder/test.yml?branch=main&style=for-the-badge&label=%EC%9E%90%EB%8F%99%20%ED%85%8C%EC%8A%A4%ED%8A%B8"></a>
 <img alt="LangGraph, FastAPI, PostgreSQL, Docker" src="https://img.shields.io/badge/LangGraph-FastAPI_%C2%B7_PostgreSQL_%C2%B7_Docker-57606a?style=for-the-badge">
 </p>
 
@@ -207,6 +208,8 @@ uv run python -m responder.worker              # 둘째 창
 <summary>테스트</summary>
 
 `uv run pytest`로 89개를 돌립니다. DB와 연습용 컨테이너가 켜져 있어야 합니다. AI는 가짜를 쓰므로 비용이 들지 않습니다. 연습용 258문제를 대조하는 테스트에는 `Radix/.venv`와 1차 자료가 필요합니다.
+
+코드를 올릴 때마다 [GitHub Actions](.github/workflows/test.yml)가 PostgreSQL과 연습용 컨테이너를 켜고 같은 테스트를 돌립니다. 258문제를 대조하는 1개는 공개하지 않은 실험 자료가 필요해 건너뛰고, 나머지 88개를 확인합니다.
 
 </details>
 
