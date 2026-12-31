@@ -42,7 +42,7 @@
    "cartservice_latency"
   ],
   "reasoning": "currencyservice_diskio was exactly 0 for the whole pre-inject period and then jumped to 35k-68k from about 1705697235, with CPU, memory (+~3 MB), socket count (4 to ~17) and its own gRPC latency (0.052 to 0.087 s mean, up to 0.19 s) all rising at the same time. This looks like an injected resource fault in currencyservice. Its request volume stayed flat, and its logs show no errors. Frontend and checkout latency rise through their calls to Convert/GetSupportedCurrencies, so they are downstream symptoms. Cartservice latency and redis disk I/O also moved, but redis disk I/O was already bursty before the inject and cartservice has no call edge to currencyservice, so they rank lower.",
-  "rule_service": "currencyservice",
+  "rule_service": "cartservice",
   "change": 26.59,
   "cost_usd": 0.004372,
   "seconds": 41.0
@@ -202,7 +202,7 @@
    "shippingservice"
   ],
   "reasoning": "checkoutservice latency rose from about 0.65 ms to about 5.8 s (peak 25 s) after inject, and frontend PlaceOrder errors (\"no healthy upstream\", p90 5.2 s) are the only error signal. Checkoutservice's outbound calls (shipping, cart, catalog, payment, currency) all look slow from its side while the callees' own spans stay fast, so the delay is in or just before checkoutservice. Its CPU and workload fell, and its socket count is constant, which fits a blocked service rather than an overloaded one. Redis diskio is the top raw score, but its bursts also occur before the inject and redis memory and cpu are flat, and cartservice latency is unchanged, so it is most likely a side effect or noise. Paymentservice latency rose only slightly, which makes it a weaker secondary suspect.",
-  "rule_service": "frontend-external",
+  "rule_service": "checkoutservice",
   "change": 29.15,
   "cost_usd": 0.006356,
   "seconds": 38.76
@@ -218,7 +218,7 @@
    "frontend_latency"
   ],
   "reasoning": "Currencyservice is the common upstream of the degraded paths: frontend and checkout Convert/GetSupportedCurrencies latency jumps from about 5 ms to 80-90 ms, while the same-window spans for other services (productcatalog, recommendation, shipping) stay flat. Its own metrics shift at the inject point with flat workload: sockets rise from 4 to about 17, CPU from about 32% to 49%, and memory rises as well. Redis disk I/O is bursty with a high pre-inject baseline and its CPU is flat, so it looks like noise. Cartservice latency and checkout/frontend latency rise late in the window, consistent with effects propagating from currencyservice. Caveat: currencyservice's server-side spans stay fast (~0.13 ms), so the added delay appears to sit before the handler, which fits a socket or connection-level fault.",
-  "rule_service": "frontend-external",
+  "rule_service": "currencyservice",
   "change": 27.13,
   "cost_usd": 0.007797,
   "seconds": 53.89
@@ -298,7 +298,7 @@
    "checkoutservice"
   ],
   "reasoning": "Currencyservice latency rose about 14x after inject (0.005s to 0.07s mean, peak 0.22s), and its memory climbed steadily from about 64MB to 82MB while its CPU rose slightly. Frontend and checkout p90 latency for CurrencyService/Convert jumped from about 6ms to 205ms, so the latency spread downstream from currency. Redis disk I/O spikes occur before inject too and Redis cpu and mem are flat, so Redis is noise. Currencyservice's own spans show no p50 change, and no error logs were found in any service.",
-  "rule_service": "frontend-external",
+  "rule_service": "currencyservice",
   "change": 63.63,
   "cost_usd": 0.004958,
   "seconds": 38.58
@@ -346,7 +346,7 @@
    "redis_diskio"
   ],
   "reasoning": "checkoutservice memory rose from about 14 MB to about 240 MB and CPU from about 0.4 to about 20 starting around 1705626081, with its PlaceOrder p90 and downstream client spans slowing (e.g. GetCart p90 4.8 ms to 105 ms) while the callee services' own latencies stayed flat, so the delay originates inside checkoutservice. Redis diskio is bursty before the inject time as well and looks like background noise, though it ranks high in the raw score.",
-  "rule_service": "frontend",
+  "rule_service": "checkoutservice",
   "change": 64.4,
   "cost_usd": 0.002268,
   "seconds": 12.92
@@ -362,7 +362,7 @@
    "redis_diskio"
   ],
   "reasoning": "recommendationservice is the only service whose own metrics and traces change clearly. Its latency is flat (~0.009 s) until about 1705757345, then climbs to 1.3 s. Its memory rises in the same final window (to 47.7 MB), while CPU, socket and workload stay flat. A recommendationservice \"initializing\" restart line appears in the same final ~60 s, and frontend logs 45 \"failed to get product recommendations\" errors there, with ListRecommendations errors and p90 rising from 8 ms to 215 ms. Frontend's ListRecommendations latency and errors follow recommendationservice, so frontend is a downstream symptom. The redis diskio burst near 1705757110 is unexplained and nothing downstream of redis reacts, so I rank it lower. Productcatalog and cartservice latencies are essentially unchanged. The fault onset is late, about 240 s after inject, so confidence is moderate.",
-  "rule_service": "redis",
+  "rule_service": "recommendationservice",
   "change": 258.28,
   "cost_usd": 0.012795,
   "seconds": 76.28
@@ -522,7 +522,7 @@
    "ts-security-service_latency"
   ],
   "reasoning": "ts-order-service is the strongest signal. Its CPU climbs from about 2.3 to about 38 cores after the inject, its socket count rises from about 12 to 30, its latency rises from 0.04 to 0.4 s, and its traces slow sharply across many operations (p90 from about 10 ms to about 100 ms). Its memory also grows, and its disk I/O drops. Its callers (security, inside-payment, seat, preserve) show latency or load shifts, consistent with order-service as the origin. ts-order-mongo CPU is flat, so the database is not the cause. ts-price-service CPU and memory rise in bursts that track order-service's, but its own latency is flat and it is not called by order-service, so I rank it as a secondary effect. Order-service logs show no error or exception lines, so the fault looks like resource exhaustion rather than a crash.",
-  "rule_service": "ts-travel2-service",
+  "rule_service": "ts-order-service",
   "change": 11.83,
   "cost_usd": 0.008948,
   "seconds": 53.3
@@ -698,7 +698,7 @@
    "ts-basic-service_mem"
   ],
   "reasoning": "ts-price-service shows the clearest fault signature: CPU jumps from about 1 to 9–11 cores in the same 15–90 s burst after inject, its socket count drops, and it logs new MongoDB socket exceptions and dispatcher errors (ts-price-mongo's own CPU and disk are flat). ts-basic-service and ts-ticketinfo-service, which call price-service, show matching CPU and memory rises in that burst and 500-error logs, so they look like downstream effects. ts-auth-service diskio spiked briefly, but its Mongo and logs are unchanged, so it is ranked last.",
-  "rule_service": "ts-travel2-service",
+  "rule_service": "ts-price-service",
   "change": 7.12,
   "cost_usd": 0.008784,
   "seconds": 65.85
@@ -730,7 +730,7 @@
    "ts-travel-service"
   ],
   "reasoning": "ts-route-service is the only service whose own signals move consistently after the inject time: CPU climbs from about 4.4 to 9.9 mean and reaches about 37 near the end, latency rises (p90 of its GET route operation goes from 3.8 to 15.7 ms), memory creeps up, and its trace-latency ranks top. Its logs show new MongoDB socket exceptions and dispatcher errors, while ts-route-mongo CPU is flat and its socket count drops, so the database looks like a victim rather than the cause. ts-travel-service and ts-order-service show secondary errors and latency that look like downstream effects of route-service calls.",
-  "rule_service": "ts-travel-service",
+  "rule_service": "ts-route-service",
   "change": 18.96,
   "cost_usd": 0.007303,
   "seconds": 48.26
@@ -858,7 +858,7 @@
    "ts-train-service"
   ],
   "reasoning": "ts-train-service disk I/O jumps from about 0.6 MB/s to about 3.8 GB/s after the inject time, with CPU rising from about 3 to about 10 cores, memory rising from about 246 MB to about 359 MB, and its own latency roughly doubling. This is a resource-exhaustion fault inside ts-train-service. Its backing store ts-train-mongo is flat, and the callers (travel, travel2, basic) show only secondary latency effects. The food-map and food error logs (mongo socket exceptions, HTTP 500s) are small and appear to be downstream noise.",
-  "rule_service": "ts-food-service",
+  "rule_service": "ts-train-service",
   "change": 2229.17,
   "cost_usd": 0.004917,
   "seconds": 40.52
@@ -954,7 +954,7 @@
    "ts-order-service"
   ],
   "reasoning": "Latency jumps in train, seat, route, order, preserve and admin-travel all begin around 1706153389, about 195 s after inject. ts-travel-service shows the most direct internal evidence: its own repository and GET operations gained a p90 tail of about 200 ms while p50 barely moved, its socket count rose from about 20 to 36-41, and it is the only service with HTTP 500 errors. Seat and travel call each other, and preserve-service's slowdown (saturating near 9.5 s) matches the dependencies that preserve-service calls and preserve-other-service does not, which points at travel and order. Train's latency metric jumped but its own spans are flat and its CPU fell, so it is probably a victim, ranked lower. Confidence is moderate: the timeline is loose and the fault mechanism is not confirmed.",
-  "rule_service": "ts-travel-service",
+  "rule_service": "ts-train-service",
   "change": 72.32,
   "cost_usd": 0.030667,
   "seconds": 177.5
@@ -1386,7 +1386,7 @@
    "front-end_latency"
   ],
   "reasoning": "Catalogue CPU jumps from about 0.18 to 70–80 cores starting around 1705708414, about two minutes after inject. Catalogue memory roughly doubles (6.5MB to 11–16MB), and its latency rises from 5ms to 80–85ms in the same interval; socket count also doubles. The catalogue's own logs show no errors, consistent with a resource-hog fault. The downstream effects (front-end and shipping latency, mild orders latency) follow. session-db_diskio, the top metrics score, was already spiking before inject and its mean fell afterwards, so it is noise. The queue-master and carts log errors were present before inject and decreased, so they are not the cause.",
-  "rule_service": "front-end",
+  "rule_service": "catalogue",
   "change": 22.65,
   "cost_usd": 0.002644,
   "seconds": 12.39
@@ -1450,7 +1450,7 @@
    "frontend"
   ],
   "reasoning": "After the inject time, cartservice logs 29 new \"FailedPrecondition: Can't access cart storage ... OverflowException\" errors, and its memory (66.4MB to 70.9MB, max 106MB) and CPU (0.88 to 1.51, max 7.7) climb. The frontend's CartService/AddItem calls begin failing (29 errors), and frontend request errors appear, so the cart fault is the upstream source. Redis disk I/O is bursty with a similar mean before and after, and redis logs are routine, so it looks like noise rather than the cause.",
-  "rule_service": "frontend-external",
+  "rule_service": "cartservice",
   "change": 3.53,
   "cost_usd": 0.002897,
   "seconds": 48.28
@@ -1498,7 +1498,7 @@
    "frontend"
   ],
   "reasoning": "cartservice is the origin: after the inject time its memory rises from ~55 MB to ~99 MB, its CPU spikes to about 6 cores, and it logs 60 new \"Can't access cart storage. System.OverflowException\" FailedPrecondition errors on AddItem calls carrying quantity=10000000000 (above Int32). Frontend's AddItem shows the same 60 errors, and frontend-external/frontend errors rise, so those are downstream effects. Cart workload is flat, so this is not a load increase. redis_diskio ranks first on raw score but its periodic pattern and mean are unchanged or lower, so I treat it as noise.",
-  "rule_service": "frontend-external",
+  "rule_service": "cartservice",
   "change": 9.25,
   "cost_usd": 0.003351,
   "seconds": 50.84
@@ -1530,7 +1530,7 @@
    "frontend"
   ],
   "reasoning": "After inject, cartservice shows 42 new FailedPrecondition errors (\"Can't access cart storage. System.OverflowException\"), with CPU rising from ~0.77 to 5-8 cores, memory climbing from ~60MB to ~99MB, and latency rising. Frontend's AddItem and request errors follow from cartservice failing, so cartservice is the origin. redis_diskio is the top metric score, but it is bursty before and after inject and its mean actually fell, so it looks like noise rather than the fault.",
-  "rule_service": "frontend",
+  "rule_service": "cartservice",
   "change": 7.43,
   "cost_usd": 0.002331,
   "seconds": 21.86
@@ -1578,7 +1578,7 @@
    "redis_diskio"
   ],
   "reasoning": "After the inject time, emailservice logs show a startup crash: \"starting the email service in dummy mode\" followed by a TypeError in add_HealthServicer_to_server() (missing 'server' argument), with the traceback repeating. Its latency rose from about 4.7 ms to about 46 ms on average (peaking near 200 ms), and its memory stepped up near the end of the window. Checkoutservice reports failed order-confirmation calls to emailservice (\"no healthy upstream\", \"Connection refused\"), so emailservice is the origin and checkoutservice only feels its effects. Redis diskio spikes occur both before and after the inject time, so they look like background noise.",
-  "rule_service": "frontend",
+  "rule_service": "emailservice",
   "change": 117.61,
   "cost_usd": 0.003147,
   "seconds": 24.5
@@ -1610,7 +1610,7 @@
    "redis_diskio"
   ],
   "reasoning": "Emailservice is the origin. Its logs show a new startup traceback after inject ('AttributeError: _Server' object has no attribute 'Check' at add_HealthServicer_to_server, starting in dummy mode), so the service is failing to come up correctly. Its latency rose from about 0.005s to 0.048s on average (up to 0.235s), and its memory rose from about 44.2MB to 47.3MB. Checkoutservice then logs 'Connection refused' and 'no healthy upstream' when sending order confirmations to emailservice, so checkoutservice only feels the effect. Redis diskio has the top anomaly score, but its values are bursty and mostly zero both before and after inject (mean 8.6k before vs 10.1k after), and redis_cpu is flat, so I treat it as noise. The emailservice CPU and workload changes are small and do not look like the primary fault.",
-  "rule_service": "frontend-external",
+  "rule_service": "emailservice",
   "change": 90.56,
   "cost_usd": 0.003325,
   "seconds": 29.67
@@ -1626,7 +1626,7 @@
    "redis_diskio"
   ],
   "reasoning": "After inject, emailservice logs show a Python traceback (TypeError in add_HealthServicer_to_server, startup in dummy mode) repeated 5 times, so the service crashed and restarted. Its latency jumped from about 0.005s to 0.093s (max 0.425s), and its memory rose. Checkoutservice then logged 32 \"Unavailable\" failures (no healthy upstream / connection refused) sending order confirmations to emailservice, which is the only path to that failure. Redis diskio is bursty both before and after inject and is likely noise.",
-  "rule_service": "frontend-external",
+  "rule_service": "emailservice",
   "change": 278.22,
   "cost_usd": 0.003301,
   "seconds": 22.76
@@ -1642,7 +1642,7 @@
    "ts-station-service_latency"
   ],
   "reasoning": "ts-route-service is the only service whose own metrics move sharply after the inject at 1733600325. Its CPU rises from a mean of about 2.6 to 13.4 (peak about 49), memory climbs from about 252 MB to about 490 MB, socket count and latency rise (mean 0.01 s to 0.107 s, peak 2.3 s), and its logs show new OpenTelemetry agent initialization failures plus a restart. Its callers (travel, travel2, basic) and ts-station-service show only small secondary movement, and the route MongoDB store is flat, so the fault starts in ts-route-service itself. The rank_anomalies metrics ranking agrees, and the trace error and log modalities returned no series for this case.",
-  "rule_service": "ts-travel-service",
+  "rule_service": "ts-route-service",
   "change": 21.82,
   "cost_usd": 0.005037,
   "seconds": 41.52
@@ -1658,7 +1658,7 @@
    "ts-travel2-service"
   ],
   "reasoning": "ts-route-service is the most likely root cause. Its memory rose from about 252MB to 276MB on average, with a spike to 447MB after inject, and its CPU climbed to 49.7 max near the end of the window. Its logs show it restarted after inject, with failed JVM initialization from a missing opentelemetry-javaagent.jar, and its Mongo connections closed. Downstream, ts-travel-service, ts-travel2-service and ts-admin-travel-service logged 503/500 errors that began after inject, consistent with route-service failing (travel and travel2 both call it). The top-ranked ts-consign-service and ts-order-other latency moves were tiny and not corroborated by logs or errors, so I treated them as noise. Caveat: the log and trace anomaly rankings were unavailable for this case, so the evidence rests on metrics, log search and trace summaries.",
-  "rule_service": "ts-travel-service",
+  "rule_service": "ts-route-service",
   "change": 3.55,
   "cost_usd": 0.006239,
   "seconds": 49.51
@@ -1674,7 +1674,7 @@
    "ts-preserve-other-service_cpu"
   ],
   "reasoning": "ts-auth-service is the only service whose resources change sharply and persistently after the inject time: CPU rises from a 4.5 mean to 72 near the end of the window, memory climbs from 224MB to 566MB, and socket count rises, while its request workload stays flat (0.79 to 0.74) and ts-auth-mongo is unchanged. Its own traces show the login endpoint p50 rising and a new slow UserController.getToken operation (p50 711 ms). The other candidates (preserve-other CPU, user-service CPU, ui-dashboard mem) show only brief spikes or no meaningful change, and the ts-ui-dashboard memory move is negligible. No error logs point elsewhere, so the fault appears to originate in auth-service's own resource consumption.",
-  "rule_service": "ts-admin-travel-service",
+  "rule_service": "ts-auth-service",
   "change": 11.77,
   "cost_usd": 0.004263,
   "seconds": 58.72
@@ -1690,7 +1690,7 @@
    "ts-assurance-service_cpu"
   ],
   "reasoning": "ts-auth-service is the clear origin. Its CPU rose from about 4.6 to 19 (max 78) and memory grew from 228 MB to 620 MB, starting right after the inject time, and its latency and socket counts also rose. Its backing store ts-auth-mongo shows flat memory and CPU, so the fault sits in the auth service itself rather than in its database. Trace error and log anomaly modalities were not available for this case. The other moves (ts-assurance-service, ts-order-service CPU) are small by comparison and look like downstream or noise effects.",
-  "rule_service": "ts-admin-travel-service",
+  "rule_service": "ts-auth-service",
   "change": 15.46,
   "cost_usd": 0.00308,
   "seconds": 20.79
@@ -1706,7 +1706,7 @@
    "ts-travel2-service"
   ],
   "reasoning": "ts-auth-service is the only large outlier: CPU rose from about 4.5% to 15% on average (peak about 66%) and memory from about 225MB to 546MB, both starting after the inject time. Its logs show token-issuing lines (\"LOGIN USER NEW\", \"nullUSER TOKEN\") only after inject. ts-travel2-service, which calls the rest of the chain, logs malformed-JWT errors only after inject, which looks like a downstream effect of bad tokens from auth. Other services that moved (ui-dashboard mem, consign, station CPU) show no comparable sustained change.",
-  "rule_service": "ts-admin-travel-service",
+  "rule_service": "ts-auth-service",
   "change": 10.03,
   "cost_usd": 0.005328,
   "seconds": 63.89
@@ -1722,7 +1722,7 @@
    "ts-ui-dashboard_mem"
   ],
   "reasoning": "ts-auth-service shows the largest post-inject shifts: memory rose from ~220 MB to ~590 MB and CPU went from ~4.5 to a peak of ~79 with workload flat (0.80 to 0.83), pointing to an internal resource fault rather than load. Its mongo backend and other services show no matching change. ts-inside-payment-service latency rise (0.12 to 0.20 s) and ts-ui-dashboard memory are secondary, and the logs and trace error modalities were unavailable for this case.",
-  "rule_service": "ts-admin-travel-service",
+  "rule_service": "ts-auth-service",
   "change": 14.28,
   "cost_usd": 0.003494,
   "seconds": 25.79
@@ -1738,7 +1738,7 @@
    "ts-contacts-service_latency"
   ],
   "reasoning": "ts-auth-service is the only service with a large, sustained change. CPU rose from about 4.4 to 20 cores (peak about 70) and memory from 224MB to 375MB (peak 589MB), starting around 1733596212, with latency and socket count also up. Its mongo backend and the call graph show no matching change, and ts-contacts-service latency is a small secondary effect. Traffic to most services fell after inject, which points to a slowdown in auth rather than a traffic surge, and the trace-error and log modalities returned nothing usable.",
-  "rule_service": "ts-admin-travel-service",
+  "rule_service": "ts-auth-service",
   "change": 19.61,
   "cost_usd": 0.003707,
   "seconds": 22.85
@@ -1754,7 +1754,7 @@
    "ts-assurance-service_latency"
   ],
   "reasoning": "ts-auth-service is the only service with a large, sustained change: CPU rose from a 4.7 mean to 16 (peak ~70), memory from 228MB to 594MB, and its latency and socket counts rose as well. The surge begins around 1733836465, roughly 200 s after inject, and is far above anything else in service_overview. Several services that validate tokens (admin-basic-info, travel2, admin-travel, assurance) began logging \"Token is not properly constructed\" errors after inject, and auth-service logs \"nullUSER TOKEN\" lines, which points to auth as the source of malformed tokens. ts-assurance-service latency is a small secondary blip (mean 0.021 to 0.030) that looks like a downstream effect. The call graph has no edge to or from auth-service, so I could not confirm the propagation path directly.",
-  "rule_service": "ts-admin-travel-service",
+  "rule_service": "ts-auth-service",
   "change": 9.34,
   "cost_usd": 0.005709,
   "seconds": 31.53
@@ -1770,7 +1770,7 @@
    "ts-travel-service"
   ],
   "reasoning": "ts-route-service is the top metric outlier: CPU rises from about 2.6% to about 46% at the end of the window, memory grows about 30 MB and latency spikes (max 0.09 vs 0.01). Its logs after inject show JVM agent init failures (opentelemetry-javaagent.jar missing) and restart/shutdown messages. Its callers ts-travel-service and ts-travel2-service begin logging 503 and 500 errors after inject, so route-service is the origin and the callers only feel its effects. Other high-scoring series (ts-news-service_mem, ts-ui-dashboard_mem, contacts latency) move by tiny absolute amounts and look like noise.",
-  "rule_service": "ts-travel-service",
+  "rule_service": "ts-route-service",
   "change": 5.89,
   "cost_usd": 0.006585,
   "seconds": 40.9
@@ -1786,7 +1786,7 @@
    "ts-auth-service_socket"
   ],
   "reasoning": "ts-auth-service shows the clearest fault signature: memory rose from ~220M to ~580M and CPU from ~4 to a peak of ~77 starting around 1733649311–1733649333, while its workload stayed flat (0.77 to 0.68), so the resource growth is internal to auth. Its latency and socket count also rose in the same window. The ts-travel2-service latency spike is a late single-bucket effect, and travel2 does not call auth in the call graph, so it is a downstream symptom at most. Note that the logs and trace-error modalities were not available for this case, so the evidence comes from metrics and traces only.",
-  "rule_service": "ts-admin-basic-info-service",
+  "rule_service": "ts-auth-service",
   "change": 17.08,
   "cost_usd": 0.005751,
   "seconds": 29.02
@@ -1802,7 +1802,7 @@
    "ts-user-service_latency"
   ],
   "reasoning": "ts-auth-service memory climbs steadily through the window and jumps from about 233MB to 400MB in the final minutes, while its CPU goes from about 4 to 36%, peaking near 60%. That is the only consistent fault-like signature. The top-ranked ts-consign-service latency score looks inflated by a near-zero baseline: its mean moves only from 0.086 to 0.105 with no matching error or trace change. Preserve-other and user latency rises look like downstream effects, and the logs and traces show no clear error pattern.",
-  "rule_service": "ts-preserve-service",
+  "rule_service": "ts-user-service",
   "change": 13.62,
   "cost_usd": 0.006374,
   "seconds": 41.03
@@ -1818,7 +1818,7 @@
    "front-end"
   ],
   "reasoning": "carts_diskio was exactly 0 before inject and jumped to 68k and then 2.36M in the last post-inject buckets, the strongest post-inject change in the candidate metrics. Carts logs show new MongoDB socket-open and connection-refused exceptions after inject, and carts_error rises at the same time. Downstream, orders (503s, \"unspecified IO error\" on order creation) and front-end (500s) error as a consequence. Noisy session-db_diskio bursts occur both before and after inject, so I discounted them. Weak evidence: the fault shows only in the last 1-2 buckets, and no trace data was available to confirm the call path.",
-  "rule_service": "carts",
+  "rule_service": "orders",
   "change": 8.49,
   "cost_usd": 0.007457,
   "seconds": 60.98
@@ -1898,7 +1898,7 @@
    "orders"
   ],
   "reasoning": "carts_diskio jumps from exactly 0 before injection to about 1.5–8.8M after, and carts_latency and carts_cpu change alongside it. Carts logs show new MongoDB socket-open failures to carts-db, and carts_error rises from about 1.2 to 2.65. Orders and front-end 500s (\"unable to create order due to unspecified IO error\", 503s from orders) appear downstream of carts. session-db_diskio is bursty both before and after injection with a flat mean, so I treated it as noise. carts-db's own disk I/O is flat, so the fault sits in carts rather than the database.",
-  "rule_service": "carts",
+  "rule_service": "user",
   "change": 1.76,
   "cost_usd": 0.00328,
   "seconds": 19.68
@@ -2010,7 +2010,7 @@
    "checkoutservice_latency"
   ],
   "reasoning": "currencyservice_latency steps from ~0.008s to ~0.22s starting around 1692579332 (about 190 s after the stated inject time), while its CPU and workload stay flat or drop, so this is not load-driven. Checkoutservice and frontend latency step up at the same moment, and both call currencyservice. Their other dependencies (paymentservice, emailservice, shippingservice, productcatalogservice, cartservice, recommendationservice) stay flat, which places the origin in currencyservice. Metrics only, so no traces or logs were available to confirm the mechanism.",
-  "rule_service": "frontend-external",
+  "rule_service": "frontend",
   "change": 4.18,
   "cost_usd": 0.003298,
   "seconds": 24.55
@@ -2026,7 +2026,7 @@
    "frontend_latency"
   ],
   "reasoning": "cartservice memory was flat at about 61.6M before inject, then ramped from about 1685277473 to about 448M (max 524M), and cartservice CPU rose from about 5.8 to 88 over the same period, which points to a memory leak or runaway loop in cartservice. Checkoutservice and frontend latency rose only after that, so they look like downstream effects. Metrics are the only telemetry available, so there are no traces to confirm the call path.",
-  "rule_service": "frontend-external",
+  "rule_service": "cartservice",
   "change": 17.53,
   "cost_usd": 0.002025,
   "seconds": 13.42
@@ -2106,7 +2106,7 @@
    "emailservice_latency"
   ],
   "reasoning": "checkoutservice is the only service with a clear, sustained local change: memory steps from about 10.8 MB to about 13.6 MB around 1692634370, CPU spikes to about 1.5 cores in the same window, and its latency roughly doubles from about 1.0 s to 2.1 s. Payment and email latency drift up slightly afterwards, which fits effects of checkout's calls, not a root cause. redis_mem has the top score but only shows noisy spikes with no sustained shift, and the case has no traces, so the call graph could not confirm the direction of dependency. Confidence is moderate.",
-  "rule_service": "frontend-external",
+  "rule_service": "checkoutservice",
   "change": 1.48,
   "cost_usd": 0.004006,
   "seconds": 22.95
@@ -2122,7 +2122,7 @@
    "frontend"
   ],
   "reasoning": "productcatalogservice shows the earliest and largest sustained change: CPU rises from about 10.6% to 45-94% and memory from 10.0M to 14.5M in the last ~90 s of the window, while its request load falls, so the extra work is internal rather than traffic-driven. Cartservice memory and CPU spike only after productcatalog has started rising, and frontend errors appear last (about 1685545014), so both look like downstream effects. Logs and traces are not available in this case, so the ranking relies on metrics alone and the onset timing is only roughly 250-300 s after inject.",
-  "rule_service": "frontend-external",
+  "rule_service": "productcatalogservice",
   "change": 6.27,
   "cost_usd": 0.003893,
   "seconds": 23.18
@@ -2138,7 +2138,7 @@
    "checkoutservice_latency"
   ],
   "reasoning": "productcatalogservice memory jumps from about 10 MB to 524 MB (a 512 MiB cap) starting at the inject time, and its CPU rises from about 10.6 to 32.6 (peak 88) with latency going from 5 ms to 146 ms. Downstream callers (recommendationservice, checkoutservice, cartservice, shippingservice, frontend) show latency increases that follow the productcatalog degradation, so they look like effects rather than causes. The call graph is unavailable (no traces in this case), so the downstream direction is inferred from the metric timing and from which services show the latency rise.",
-  "rule_service": "frontend-external",
+  "rule_service": "productcatalogservice",
   "change": 266.07,
   "cost_usd": 0.001527,
   "seconds": 9.35
@@ -2394,7 +2394,7 @@
    "checkoutservice_latency"
   ],
   "reasoning": "checkoutservice_cpu is the strongest change: it sits near 1.3 cores before the inject, then climbs from about 1702365245 to roughly 27 cores and stays there, while checkoutservice workload stays flat (about 3.7 before and after). Checkoutservice memory rises about 3 MB over the same period and its latency increases modestly, so the fault looks like a CPU hog inside checkoutservice. emailservice_latency rises after checkout's CPU does, which fits checkout calling email as a downstream effect. recommendationservice_mem and cartservice_latency rank high but show only one-off spikes (cartservice's spike is before the inject) with no sustained shift, so I rank them lower. The timing of the CPU rise is about 170 s after the stated inject time, which I could not reconcile further since the case has no traces or logs.",
-  "rule_service": "frontend-external",
+  "rule_service": "checkoutservice",
   "change": 40.64,
   "cost_usd": 0.002226,
   "seconds": 12.46
@@ -2426,7 +2426,7 @@
    "frontend_latency"
   ],
   "reasoning": "productcatalogservice CPU jumps from a mean of about 10 to about 100 (peak 100) starting at the inject time, a CPU-saturation fault. Its load stays flat at 564, so the extra CPU is not from more traffic. Its memory also rises about 17% (9.7M to 11.4M bytes, peak 14.8M). Downstream, recommendationservice latency rises slightly (0.0104 to 0.0119 s) and frontend latency edges up, consistent with calls into productcatalogservice slowing. Other services' CPU, load and latency are essentially unchanged. No traces or logs exist in this case, so the evidence is metrics only.",
-  "rule_service": "frontend-external",
+  "rule_service": "productcatalogservice",
   "change": 21.4,
   "cost_usd": 0.001432,
   "seconds": 9.41
@@ -2458,7 +2458,7 @@
    "checkoutservice"
   ],
   "reasoning": "cartservice_cpu rose about 26% after the inject (mean 3.59 to 4.52, peak 5.66) while cartservice workload stayed flat (~80 rps), which points to a CPU fault inside cartservice. Checkoutservice latency (1.52 to 1.63 s, later ~2.2 s) and CPU (0.80 to 0.89, with a bump to ~1.4) rose afterwards, consistent with it waiting on the slowed cart service, so it is likely a downstream victim. The top-ranked emailservice_latency and paymentservice_latency moves are tiny (about 0.0045 to 0.0046 s) and look like noise. Traces and logs are not available for this case, so the call graph could not confirm the direction of the dependency.",
-  "rule_service": "frontend-external",
+  "rule_service": "cartservice",
   "change": 1.78,
   "cost_usd": 0.003485,
   "seconds": 20.76
@@ -2474,7 +2474,7 @@
    "frontend_latency"
   ],
   "reasoning": "currencyservice_latency is the strongest anomaly (score ~426). Its mean rose from 0.0043 s to 0.0081 s, with a peak near 0.027 s starting around 1692649261, after the inject time. Its CPU, workload and memory stayed flat, so the fault is not load-driven. recommendationservice_latency also rose (0.245 to 0.320 s) on the same timeline, while its CPU and workload did not change, so it is a secondary symptom. Cart and frontend latency moved only slightly; productcatalog and redis showed no meaningful change. The case has no traces, so call-graph evidence was unavailable.",
-  "rule_service": "frontend-external",
+  "rule_service": "currencyservice",
   "change": 14.15,
   "cost_usd": 0.003214,
   "seconds": 17.24
@@ -2538,7 +2538,7 @@
    "productcatalogservice_latency"
   ],
   "reasoning": "currencyservice_latency is the only sustained shift after inject: mean 0.0044s before, 0.0052s after, peaking near 0.011s from about 1692646958 onward, while its CPU and workload stay flat. Currencyservice is a leaf in the Online Boutique call graph, so this latency is most likely its own fault rather than an echo of a downstream problem. Cartservice CPU rises transiently (about 3.3 to 5.6 cores) and then recovers with flat workload, a weaker secondary signal. Productcatalog latency and redis memory score high but barely move in absolute terms. The call graph was unavailable because the case has no traces.",
-  "rule_service": "frontend-external",
+  "rule_service": "currencyservice",
   "change": 2.83,
   "cost_usd": 0.003255,
   "seconds": 20.6
@@ -2554,7 +2554,7 @@
    "redis"
   ],
   "reasoning": "cartservice_latency is by far the largest anomaly (mean 0.023 s before, 0.221 s after, max about 0.63 s), and it begins jumping at about 1692629657, about 170 s after inject. Its CPU falls and its workload stays flat, so the cause looks internal to cartservice rather than load. checkoutservice and frontend latency rise only after cartservice's jump, so they look like downstream effects. Redis CPU does not rise, so it is unlikely to be the source. The case has no traces, so call-graph evidence came only from the metric pattern.",
-  "rule_service": "frontend-external",
+  "rule_service": "frontend",
   "change": 2.99,
   "cost_usd": 0.002318,
   "seconds": 15.78
@@ -2570,7 +2570,7 @@
    "productcatalogservice_mem"
   ],
   "reasoning": "cartservice_cpu jumps from a mean of 5.8 before inject to 39.4 after (peak about 97), starting around 1685268785-1685268807, and cartservice_mem steps up about 2 MB at the same time. This is far larger than any other series. The other movers (productcatalogservice_mem, paymentservice_load, checkoutservice_load, frontend_load) are small, and redis, checkoutservice and productcatalogservice show no sustained change. Cartservice load actually fell slightly, which fits a CPU-bound fault inside cartservice rather than an external traffic surge. Logs and traces are unavailable in this case, so the conclusion rests on metrics alone.",
-  "rule_service": "frontend-external",
+  "rule_service": "cartservice",
   "change": 36.03,
   "cost_usd": 0.001885,
   "seconds": 13.31
@@ -2810,7 +2810,7 @@
    "shipping_latency"
   ],
   "reasoning": "payment_latency has by far the largest post-inject shift (mean 0.0044 s to 0.04 s, peaking at 0.16 s), while payment's CPU and workload stay flat, which points to a latency or dependency fault inside payment rather than load. Orders latency rises about 18x (0.04 s to 0.78 s) and orders errors appear, consistent with orders calling a slow payment; shipping latency also rises modestly. Caveat: orders latency starts climbing around 1693195467, about 40 s before payment's jump, and there are no traces, so orders could be the origin. I ranked payment first on its own-metric evidence, with orders next.",
-  "rule_service": "orders",
+  "rule_service": "payment",
   "change": 150.7,
   "cost_usd": 0.006185,
   "seconds": 39.42
@@ -2954,7 +2954,7 @@
    "carts"
   ],
   "reasoning": "The `user` service is the epicenter. Its CPU jumped from about 0.94 to 9.9 cores (peak 20) and its latency rose from 0.11 s to 0.6 s, with errors appearing around 1693161351-1693161364. Its memory dropped sharply, which looks like a restart. user-db CPU and memory rose in step with user, consistent with user driving extra load on its database, so user-db is a downstream effect. Front-end latency and errors rose afterward, and orders and carts workloads increased, which points to these as propagated effects rather than the origin. No traces were available, so this rests on metrics alone.",
-  "rule_service": "user",
+  "rule_service": "front-end",
   "change": 51.32,
   "cost_usd": 0.004266,
   "seconds": 26.06
@@ -2970,7 +2970,7 @@
    "front-end"
   ],
   "reasoning": "orders_latency is the earliest clear change: it rises from about 1693235757 (0.02s to 1.8s) and orders_error appears at about 1693235805, while orders_cpu rises only modestly. payment_latency and payment_workload spike only around 1693235861, after orders is already failing, and front-end latency follows orders, so payment and front-end look like downstream effects. Trace data is absent in this case, so the call graph could not confirm the direction of the dependency.",
-  "rule_service": "orders",
+  "rule_service": "payment",
   "change": 14.08,
   "cost_usd": 0.00404,
   "seconds": 20.04
@@ -3194,7 +3194,7 @@
    "queue-master_cpu"
   ],
   "reasoning": "Orders is the strongest signal: latency went from about 0.02s to 1–5s and errors appeared (0 to 0.59 mean, peaking at 12.7) after the inject time, with orders_cpu rising in the later part of the window. Payment and shipping latency rose too, but they moved after orders and their CPU did not change, which fits effects propagated from orders rather than the origin. Queue-master CPU and the slow rabbitmq memory growth are weaker secondary signals. The case has no traces or logs, so this rests on metrics alone and the ordering among the top candidates is tentative.",
-  "rule_service": "orders",
+  "rule_service": "shipping",
   "change": 116.51,
   "cost_usd": 0.003729,
   "seconds": 23.4
@@ -3418,7 +3418,7 @@
    "ts-travel-service_latency"
   ],
   "reasoning": "ts-train-service's latency rises from about 0.012s to about 0.9s and its CPU rises from about 4.0 to 9 cores starting around 1693312213, while its workload is flat or slightly down, so the cost per request grew. Memory barely moves and there are no errors. The travel, travel2 and admin-travel services, which depend on train-service, show latency jumps at the same moment, and ui-dashboard follows them. Travel2's CPU falls as its requests stall, which fits a downstream bottleneck. The case has no traces, so the call graph could not be checked; the ranking relies on the metric timing alone.",
-  "rule_service": "ts-travel-service",
+  "rule_service": "ts-admin-travel-service",
   "change": 119.55,
   "cost_usd": 0.00342,
   "seconds": 26.49
@@ -3578,7 +3578,7 @@
    "ts-travel2-service_latency"
   ],
   "reasoning": "ts-train-service's CPU and latency both break from baseline at about 1693287433 (CPU 3.7 to 9 cores, latency 0.02 s to 0.9 s), and its memory spikes at the same time. The travel, travel2 and admin-travel services jump about 10 s later (latency 0.2 to 4.6 s), and ui-dashboard follows, which fits train-service being the upstream origin they call into. ts-price-service CPU has a brief bump around 1693287413, but it recovers and its latency change is small, so it reads as a side effect. The inject time is 1693287253 and the first clear change comes about 180 s later, so the fault appears to take hold with a delay. No traces or logs are available, so this rests on metrics alone.",
-  "rule_service": "ts-travel-service",
+  "rule_service": "ts-train-service",
   "change": 224.33,
   "cost_usd": 0.005083,
   "seconds": 25.46
@@ -3594,7 +3594,7 @@
    "ts-admin-travel-service_latency"
   ],
   "reasoning": "Route-service latency rose from about 0.02 s to 0.19 s (peak 0.72 s) starting near 1693309796, while its CPU fell from 14.5 to 6.1 cores and its workload stayed roughly flat. That pattern points to requests blocking on a dependency rather than to load. Travel, travel2, admin-travel, food and ui-dashboard latency all rise from the same point, which fits them being downstream callers of route. Route-mongo CPU and memory, route-service memory and error counts stayed essentially flat, so the backing database does not explain it. The case has no traces, so the downstream call graph could not be confirmed. Confidence is moderate.",
-  "rule_service": "ts-auth-service",
+  "rule_service": "ts-travel-service",
   "change": 13.25,
   "cost_usd": 0.007235,
   "seconds": 39.02
@@ -3978,7 +3978,7 @@
    "ts-admin-travel-service"
   ],
   "reasoning": "All latency series jumped together at about 1693285005, and the rise grows with distance from route-service. Route-service latency went from 0.023s to about 0.19s on average (peak 0.7s), while travel and travel2 went from about 0.23s to 1–2.4s and admin-travel from 0.49s to about 5s. Route's own mongo backend and the other services show no load change, and route's CPU fell, which suggests an in-service delay or throttle rather than a backend problem. The call graph and logs were unavailable, so the direction is inferred from magnitude and timing, and the fault could be a CPU or latency injection on route-service. Upstream services show the same rise, so they are propagation rather than origin.",
-  "rule_service": "ts-admin-travel-service",
+  "rule_service": "ts-travel2-service",
   "change": 29.48,
   "cost_usd": 0.008044,
   "seconds": 45.41
@@ -4010,7 +4010,7 @@
    "ts-travel2-service"
   ],
   "reasoning": "Latency and CPU in ts-train-service, ts-seat-service, ts-travel-service, ts-travel2-service and ts-admin-travel-service all step up together at about 1693262339, roughly 190 s after the stated inject time. Train-service shows the clearest internal fault signature: CPU rises from about 5 to about 11 cores while its workload drops, and its memory and train-mongo memory creep up from about 262319 to 262339. Travel, travel2, admin-travel and ui-dashboard latency rise after train's, consistent with them being downstream victims. Seat-service also shows a CPU burst at about 262259 and a latency step at 262339, so it stays as the second candidate. No traces or logs were available, so the call graph could not confirm the direction of the dependency.",
-  "rule_service": "ts-admin-travel-service",
+  "rule_service": "ts-train-service",
   "change": 185.43,
   "cost_usd": 0.008088,
   "seconds": 48.41
@@ -4122,7 +4122,7 @@
    "ts-travel2-service"
   ],
   "reasoning": "Latency rose in a chain of services after the inject: ts-admin-travel (0.24s to about 8s), ts-travel (0.21s to about 3.7s), ts-travel2 (0.15s to about 3.2s), ts-ui-dashboard and ts-train (0.017s to about 0.85s). Latency accumulates upward through callers, so the smallest-magnitude service in the chain, ts-train-service, is the most likely origin. Its CPU rose from about 3.7 to 9 cores while its workload stayed flat, which points to a resource fault there rather than load. ts-travel CPU also rose, and both services' latency moved in the same window. The other services are downstream effects. There are no traces, so the call direction is inferred from the usual Train Ticket topology and not verified.",
-  "rule_service": "ts-admin-travel-service",
+  "rule_service": "ts-train-service",
   "change": 147.34,
   "cost_usd": 0.005671,
   "seconds": 36.43

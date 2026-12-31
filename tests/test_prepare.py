@@ -26,7 +26,8 @@ def python(*args, cwd=ROOT):
 
 
 def fake_pages(alert, keep):
-    """가짜 15분 기록. 알림 120초 전부터 cart의 cpu가 뛰고 느려지며 일부가 실패한다. 알림 뒤의 자료도 조금 있다."""
+    """가짜 15분 기록. 알림 120초 전부터 cart의 cpu가 뛰고 느려지며 일부가 실패한다.
+    평소 0이던 실패는 cart를 부르는 front에서 더 많이 늘어난다. 그래도 규칙은 cart를 골라야 한다. 알림 뒤의 자료도 조금 있다."""
     metrics = [["time"] + [f"{s}_{c}" for s in SERVICES for c in ("cpu", "mem", "diskio", "workload", "error", "latency-90")]]
     logs = [["timestamp", "container_name", "message"]]
     traces = [["traceID", "spanID", "parentSpanID", "serviceName", "operationName", "startTime", "duration", "statusCode"]]
@@ -36,7 +37,7 @@ def fake_pages(alert, keep):
         row = [t]
         for s in SERVICES:
             bad = s == "cart" and t >= alert - 120
-            row += [(25 if bad else 5) + t % 7 / 10, 50_000_000 + t % 5 * 1000, 0, 1 + t % 3 / 10, 0.5 if bad else 0,
+            row += [(25 if bad else 5) + t % 7 / 10, 50_000_000 + t % 5 * 1000, 0, 1 + t % 3 / 10, 0.5 if bad else 0.6 if s == "front" and t >= alert - 120 else 0,
                     "" if s == "payment" and t % 50 == 0 else (0.9 if bad else 0.02) + t % 4 / 1000]
         metrics.append(row)
         for s in ("front", "cart"):
@@ -87,7 +88,7 @@ def prepare(out, alert=ALERT, **fake):
 
 
 def test_same_as_experiment():
-    """2차_실험1의 258문제에서 변화량과 규칙의 답이 저장된 답과 모두 같아야 한다."""
+    """258문제에서 변화량과 규칙의 답이 저장된 답과 모두 같아야 한다. 변화량은 2차_실험1에서 잰 값 그대로다."""
     cut = RADIX / "2차_실험1/tasks/cut"
     if not cut.is_dir():
         pytest.skip("실험 자료가 없음")

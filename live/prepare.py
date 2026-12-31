@@ -27,18 +27,18 @@ ANSWER_FORMAT = ('Write one JSON line per case to a predictions file: {"case_id"
 
 
 def facts(case_dir):
-    """변화량(change)과 계산 규칙이 고른 서비스(rule_service). 2차_실험1에서 쓴 식과 같다 (test_prepare.py가 258문제로 확인)."""
+    """변화량(change)과 계산 규칙이 고른 서비스(rule_service). 평소 값이 0인 지표는 보지 않는다.
+    0에서 조금만 늘어도 수억 배가 되어, 원인 대신 실패가 드러난 앞쪽 서비스를 고르기 때문이다."""
     kit = toolkit.CaseToolkit(str(case_dir))
     d, t = kit.metrics(), kit.inject_time
     cols = [c for c in d.columns if c != "time"]
     b = d.loc[(d.time >= kit.window["start"]) & (d.time < t), cols]
     a = d.loc[(d.time >= t) & (d.time < t + AFTER), cols]
     mb, ma, sd = b.mean(), a.mean(), b.std().fillna(0)
-    z = (ma - mb).abs() / (sd + 0.05 * mb.abs() + 1e-9)
+    z = ((ma - mb).abs() / (sd + 0.05 * mb.abs() + 1e-9))[mb.abs() > 1e-9]
     order = (to_service(c) for c in z.sort_values(ascending=False).index)
-    rule = next(s for s in order if s in set(kit.task["candidate_services"]))
-    # 변화량은 평소 값이 0이 아닌 지표만 본다
-    return {"change": round(float(z[mb.abs() > 1e-9].max()), 2), "rule_service": rule}
+    rule = next((s for s in order if s in set(kit.task["candidate_services"])), None)
+    return {"change": round(float(z.max()), 2), "rule_service": rule}
 
 
 def dump(path, value, **kw):

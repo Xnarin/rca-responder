@@ -35,7 +35,7 @@ MAX_USD, CASE_USD = 0.5, 0.1  # 전체 상한, 비용을 모르는 건에 치는
 
 def make_plan():
     r = random.Random(SEED)
-    order = list("ABCDEF")
+    order = list(FAULTS)
     r.shuffle(order)
     return [{"case": c, "delay": r.randint(60, 180)} for c in order]
 

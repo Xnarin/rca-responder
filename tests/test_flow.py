@@ -25,6 +25,13 @@ def test_unsure_goes_to_human(env, case):
     assert row["status"] == "handed_over" and row["reason"]
 
 
+def test_already_healthy_is_not_asked(env, box):
+    """AI와 규칙이 자원 문제로 같은 서비스를 골라도, 지금 정상이면 승인을 묻지 않는다."""
+    box["broken"] = False
+    row = look(env, start(env, "ask"))
+    assert row["status"] == "handed_over" and "정상" in row["reason"] and row["stage"] == "judge" and box["boots"] == 0
+
+
 def test_reject(env):
     i = start(env, "ask")
     say(env, i, "reject")

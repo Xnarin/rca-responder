@@ -27,7 +27,8 @@ class State(TypedDict, total=False):
 
 
 def trust(answer):
-    """승인을 요청해도 되면 None, 아니면 사람에게 넘기는 이유. 실험 2에서 고정한 규칙이라 바꾸지 않는다."""
+    """승인을 요청해도 되면 None, 아니면 사람에게 넘기는 이유. 실험 2에서 고정한 규칙이라 바꾸지 않는다.
+    rule_service를 고르는 식은 2026-12-31에 한 번 고쳤다 (live/prepare.py의 facts)."""
     if not (isinstance(answer["service"], str) and answer["service"].strip()):
         return "AI가 원인 서비스를 고르지 못함"  # 둘 다 비어 있으면 "서로 같다"가 되어 버린다
     if answer["indicator"] not in RESOURCE:
@@ -51,6 +52,8 @@ def judge(state: State) -> Command[Literal["ask", "__end__"]]:
     reason = trust(state["answer"])
     if not reason and state["answer"]["service"] not in restart.TARGETS:
         reason = "재시작을 허용한 서비스가 아님"  # 어차피 못 할 일은 묻지 않는다
+    if not reason and restart.healthy(restart.TARGETS[state["answer"]["service"]]):
+        reason = "지금은 정상으로 답하고 있어 재시작할 필요가 없음"
     if reason:
         return Command(goto=END, update={"stage": "judge", "reason": reason})
     now = datetime.now(timezone.utc)
