@@ -44,21 +44,10 @@
 
 ## 동작 방식
 
-```mermaid
-flowchart LR
-    A[알림 접수] --> B{정말 이상한가?}
-    B -->|예| C[AI 조사]
-    C --> D{믿어도 되나?}
-    D -->|예| E[사람 승인]
-    E -->|승인| F[재시작 1번]
-    E -->|다른 곳도 봐줘| C
-    F --> G{나았나?}
-    G -->|예| H[복구 완료]
-    B -->|아니오| Z[사람에게 넘김]
-    D -->|아니오| Z
-    E -->|거절, 시간 초과| Z
-    G -->|아니오| Z
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/flow-dark.png">
+  <img alt="이상 확인, AI 조사, 답 비교, 사람 승인, 재시작, 복구 확인 순서. AI 조사를 뺀 모든 단계에서 조건에 맞지 않으면 멈추고 사람에게 넘긴다" src="docs/flow-light.png">
+</picture>
 
 **승인을 묻는 조건은 네 가지이고, 모두 맞아야 합니다.** ([flow.py](responder/flow.py))
 
@@ -231,5 +220,9 @@ uv run python -m responder.worker              # 둘째 창
 | [responder/app.py](responder/app.py), [page.html](responder/page.html) | 알림 접수와 승인 API, 관제 화면 |
 | [live/prepare.py](live/prepare.py) | 알림 직전 15분의 기록을 AI가 읽을 자료로 만들고 계산 규칙을 적용 |
 | [shop/](shop) | 고장을 낼 수 있는 쇼핑몰, 고장 점검, 실험 스크립트와 결과 |
+
+## 라이선스
+
+코드는 [MIT 라이선스](LICENSE)입니다. `data/`의 파일은 Luan Pham의 [RCAEval 데이터셋](https://doi.org/10.5281/zenodo.14590730)([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))을 바탕으로 만들었습니다. `metrics.json`은 원본 지표를 줄이고 다시 계산한 것이고, `saved_answers.json`은 그 기록을 조사한 AI의 답과 계산 규칙의 답입니다.
 
 <sub>Radix는 라틴어로 뿌리라는 뜻입니다. 장애의 뿌리 원인을 찾습니다.</sub>
