@@ -4,8 +4,3 @@ __pycache__/
 .pytest_cache/
 .env
 .live/
-# 실험이 끝난 뒤 올린다
-shop/plan.json
-shop/results.jsonl
-shop/plan12.json
-shop/results12.jsonl

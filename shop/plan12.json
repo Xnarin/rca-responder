@@ -1,0 +1,54 @@
+{
+ "seed": 20261231,
+ "made_at": "2026-12-31 00:18:38",
+ "cases": [
+  {
+   "case": "H",
+   "delay": 75
+  },
+  {
+   "case": "J",
+   "delay": 61
+  },
+  {
+   "case": "M",
+   "delay": 93
+  },
+  {
+   "case": "I",
+   "delay": 106
+  },
+  {
+   "case": "O",
+   "delay": 126
+  },
+  {
+   "case": "P",
+   "delay": 177
+  },
+  {
+   "case": "L",
+   "delay": 124
+  },
+  {
+   "case": "Q",
+   "delay": 134
+  },
+  {
+   "case": "N",
+   "delay": 91
+  },
+  {
+   "case": "G",
+   "delay": 178
+  },
+  {
+   "case": "R",
+   "delay": 164
+  },
+  {
+   "case": "K",
+   "delay": 100
+  }
+ ]
+}
